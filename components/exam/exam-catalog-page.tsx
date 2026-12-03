@@ -164,9 +164,16 @@ function SubjectExamLinks({
             <a
               href={`/exam/${pastExam.examId}`}
               onClick={preserveCatalogHash}
-              className="block rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-primary"
             >
-              {pastExam.examYear}년 {pastExam.termLabel}
+              <span>
+                {pastExam.examYear} {pastExam.termLabel} {pastExam.kindLabel}
+              </span>
+              {pastExam.questionCount !== null && (
+                <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                  {pastExam.questionCount}문항
+                </span>
+              )}
             </a>
           </li>
         ))}

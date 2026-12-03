@@ -151,6 +151,10 @@ export function FloatingIndexBar({
                 <legend className="sr-only">{index + 1}번 문제 답안</legend>
                 {question.choices.map((choice, choiceIndex) => {
                   const selected = answered && answer === choiceIndex;
+                  const correct =
+                    grade?.correctAnswers.some(
+                      (answer) => answer === choiceIndex,
+                    ) ?? false;
                   const occurrence = question.choices
                     .slice(0, choiceIndex)
                     .filter(
@@ -164,7 +168,7 @@ export function FloatingIndexBar({
                     <button
                       key={`${question.id}-${choice}-${occurrence}`}
                       type="button"
-                      aria-label={`${index + 1}번 문제 ${label} 선택`}
+                      aria-label={`${index + 1}번 문제 ${label} 선택${correct ? ", 정답" : ""}`}
                       aria-pressed={selected}
                       disabled={locked}
                       onClick={() =>
@@ -178,6 +182,9 @@ export function FloatingIndexBar({
                         selected
                           ? "border-primary bg-primary text-white"
                           : "border-border bg-card text-muted-foreground hover:border-primary/50",
+                        correct &&
+                          !selected &&
+                          "border-primary bg-primary/10 font-bold text-primary",
                         grade &&
                           grade.isAnswered &&
                           selected &&

@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { LoginDialog } from "@/components/auth/login-dialog";
 import { useAuth } from "@/components/auth/auth-provider";
 import { QuestionCard } from "./question-card";
+import { QuestionPassageCard } from "./question-passage-card";
 import { FloatingIndexBar } from "./floating-index-bar";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/toast-provider";
@@ -219,6 +220,9 @@ export function ExamViewerPage({ examId }: Readonly<{ examId: string }>) {
     ? `/#subject-${encodeURIComponent(exam.subjectCode)}`
     : "/";
   const backHref = exam.kind === "tech" ? "/mixer" : subjectCatalogHref;
+  const passagesBySequence = new Map(
+    exam.passages.map((passage) => [passage.seq, passage]),
+  );
 
   return (
     <main
@@ -231,7 +235,7 @@ export function ExamViewerPage({ examId }: Readonly<{ examId: string }>) {
         </Link>
         <ChevronRight className="size-3" />
         {exam.kind === "university" ? (
-          <span>{`${exam.title} · ${exam.examYear}년 기출문제`}</span>
+          <span>{`${exam.title} / ${exam.examYear} ${exam.termLabel} ${exam.examKindLabel}`}</span>
         ) : (
           <span>{exam.title}</span>
         )}
@@ -262,9 +266,14 @@ export function ExamViewerPage({ examId }: Readonly<{ examId: string }>) {
           className="mb-6 scroll-mt-24 rounded-2xl bg-primary px-6 py-6 text-white outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
         >
           <div className="flex items-center justify-between gap-4">
-            <h2 className="text-xl font-bold">
-              {result.answeredCount}문제 중 {result.correctCount}문제 정답
-            </h2>
+            <div>
+              <h2 className="text-xl font-bold">
+                {result.answeredCount}문제 중 {result.correctCount}문제 정답
+              </h2>
+              <p className="mt-1 text-sm text-white/80">
+                전체 {result.total}문항 중 답변 {result.answeredCount}문항
+              </p>
+            </div>
             <output className="flex items-baseline gap-1 font-mono text-4xl font-semibold">
               <span>{result.score}</span>
               <span className="text-sm">/ {result.maxScore}점</span>
@@ -274,24 +283,36 @@ export function ExamViewerPage({ examId }: Readonly<{ examId: string }>) {
       )}
 
       <div className="space-y-5">
-        {exam.questions.map((question, index) => (
-          <QuestionCard
-            key={question.id}
-            examId={examId}
-            question={question}
-            number={index + 1}
-            result={result?.questions[String(question.id)]}
-            disabled={!hydrated || grade.isPending}
-            onSolutionOpenChange={(questionId, open) =>
-              setSolutionLockedIds((current) => {
-                const next = new Set(current);
-                if (open) next.add(questionId);
-                else next.delete(questionId);
-                return next;
-              })
-            }
-          />
-        ))}
+        {exam.questions.map((question, index) => {
+          const number = question.number ?? index + 1;
+          const passage =
+            question.passageSeq === null
+              ? undefined
+              : passagesBySequence.get(question.passageSeq);
+          return (
+            <Fragment key={question.id}>
+              {passage && number === passage.firstNumber && (
+                <QuestionPassageCard passage={passage} />
+              )}
+              <QuestionCard
+                examId={examId}
+                question={question}
+                number={number}
+                passage={passage}
+                result={result?.questions[String(question.id)]}
+                disabled={!hydrated || grade.isPending}
+                onSolutionOpenChange={(questionId, open) =>
+                  setSolutionLockedIds((current) => {
+                    const next = new Set(current);
+                    if (open) next.add(questionId);
+                    else next.delete(questionId);
+                    return next;
+                  })
+                }
+              />
+            </Fragment>
+          );
+        })}
       </div>
 
       <FloatingIndexBar

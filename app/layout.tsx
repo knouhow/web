@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   title: "노하우",
   applicationName: "KNOUHow",
   description:
-    "방송대 기말고사 25문항 OMR 연습과 맞춤 학습 문제집을 제공합니다.",
+    "방송대 기출 시험을 OMR로 연습하고 맞춤 학습 문제집을 제공합니다.",
 };
 
 export default function RootLayout({

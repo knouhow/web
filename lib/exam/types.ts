@@ -1,4 +1,4 @@
-export const QUESTION_COUNT = 25;
+export const MIX_QUESTION_COUNT = 25;
 export const CATEGORIES = [
   {
     id: "java",
@@ -45,6 +45,7 @@ export type Choices = readonly string[];
 export type Answers = Record<string, AnswerIndex>;
 export type Term =
   "FIRST_SEMESTER" | "SECOND_SEMESTER" | "SUMMER_SESSION" | "WINTER_SESSION";
+export type PastExamKind = "FINAL" | "SUBSTITUTE" | "SEASONAL";
 export type ExplanationStatus =
   "NONE" | "REQUESTED" | "GENERATING" | "COMPLETED" | "FAILED";
 
@@ -55,6 +56,17 @@ export interface Question {
   type: QuestionType;
   text: string;
   choices: Choices;
+  points: number | null;
+  passageSeq: number | null;
+  images: QuestionImage[];
+  tables: QuestionTable[];
+}
+
+export interface QuestionPassage {
+  seq: number;
+  firstNumber: number;
+  lastNumber: number;
+  text: string;
   images: QuestionImage[];
   tables: QuestionTable[];
 }
@@ -86,11 +98,15 @@ export interface Exam {
   kind: "university" | "tech";
   examYear: number | null;
   termLabel: string | null;
+  examKind: PastExamKind | null;
+  examKindLabel: string | null;
+  questionCount: number;
+  passages: QuestionPassage[];
   questions: Question[];
 }
 
 export interface QuestionSolution {
-  correctAnswer: AnswerIndex;
+  correctAnswers: AnswerIndex[];
   explanation: string | null;
   explanationStatus: ExplanationStatus;
   choiceExplanations?: Choices | null;
@@ -116,6 +132,9 @@ export interface PastExamRecord {
   examYear: number;
   term: Term;
   termLabel: string;
+  kind: PastExamKind;
+  kindLabel: string;
+  questionCount: number | null;
 }
 
 export interface SubjectCatalogItem {
@@ -133,12 +152,16 @@ export interface ExamApiResponse {
   examYear: number;
   term: Term;
   termLabel: string;
+  kind: PastExamKind;
+  kindLabel: string;
+  questionCount: number;
+  passages: QuestionPassage[];
   questions: Question[];
 }
 
 export interface GradeApiQuestion {
   selectedAnswer: AnswerIndex | null;
-  correctAnswer: AnswerIndex;
+  correctAnswers: AnswerIndex[];
   isCorrect: boolean;
   explanation: string | null;
   explanationStatus: ExplanationStatus;

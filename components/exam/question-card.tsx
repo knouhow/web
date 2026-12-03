@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Flag, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/toast-provider";
+import { ApiError } from "@/lib/api-client";
 import {
   EXPLANATION_POLL_INTERVAL_MS,
   fetchQuestionSolution,
@@ -23,6 +24,7 @@ import {
   QUESTION_REPORT_TYPES,
   type AnswerIndex,
   type Question,
+  type QuestionPassage,
   type QuestionReportType,
   type QuestionResult,
   type QuestionSolution,
@@ -71,7 +73,7 @@ interface QuestionChoicesProps {
   readonly number: number;
   readonly answer?: AnswerIndex;
   readonly solutionVisible: boolean;
-  readonly correctAnswer?: AnswerIndex;
+  readonly correctAnswers?: readonly AnswerIndex[];
   readonly disabled: boolean;
   readonly locked: boolean;
   readonly onAnswerChange: (
@@ -86,7 +88,7 @@ function QuestionChoices({
   number,
   answer,
   solutionVisible,
-  correctAnswer,
+  correctAnswers,
   disabled,
   locked,
   onAnswerChange,
@@ -110,13 +112,24 @@ function QuestionChoices({
           tables={question.tables}
         />
       </div>
+      {solutionVisible && correctAnswers && correctAnswers.length > 1 && (
+        <p className="mb-3 text-sm font-semibold text-primary">
+          복수 정답입니다.
+        </p>
+      )}
       <div className="space-y-2.5">
         {question.choices.map((choice, index) => {
           const occurrence = keyOccurrences.get(choice) ?? 0;
           keyOccurrences.set(choice, occurrence + 1);
           const selected = answer === index;
-          const correct = solutionVisible && correctAnswer === index;
-          const wrong = solutionVisible && selected && !correct;
+          const correct =
+            solutionVisible &&
+            (correctAnswers?.some((answer) => answer === index) ?? false);
+          const wrong =
+            solutionVisible &&
+            correctAnswers !== undefined &&
+            selected &&
+            !correct;
           const inputId = `choice-${examId}-${question.id}-${index}`;
           const choiceName = getChoiceAccessibleName(
             number,
@@ -155,9 +168,8 @@ function QuestionChoices({
                 disabled={disabled || locked}
                 value={index}
                 checked={selected}
-                onClick={(event) => {
+                onClick={() => {
                   if (!selected) return;
-                  event.preventDefault();
                   onAnswerChange(question.id, null);
                 }}
                 onChange={() =>
@@ -494,6 +506,10 @@ interface QuestionCardProps {
   readonly examId: string;
   readonly question: Question;
   readonly number: number;
+  readonly passage?: Pick<
+    QuestionPassage,
+    "seq" | "firstNumber" | "lastNumber"
+  >;
   readonly result?: QuestionResult;
   readonly disabled?: boolean;
   readonly onSolutionOpenChange?: (questionId: number, open: boolean) => void;
@@ -503,6 +519,7 @@ export function QuestionCard({
   examId,
   question,
   number,
+  passage,
   result,
   disabled,
   onSolutionOpenChange,
@@ -512,6 +529,7 @@ export function QuestionCard({
   const [retryExplanationError, setRetryExplanationError] = useState<
     string | null
   >(null);
+  const { error: showError } = useToast();
   const answer = useExamStore(
     (state) => state.sessions[examId]?.answers[String(question.id)],
   );
@@ -529,6 +547,18 @@ export function QuestionCard({
     retry: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  useEffect(() => {
+    const solutionError = solutionQuery.error;
+    if (
+      solutionError instanceof ApiError &&
+      solutionError.status === 409 &&
+      solutionError.code === "EXAM_002"
+    )
+      showError({
+        title: "정답을 불러오지 못했습니다.",
+        description: solutionError.message,
+      });
+  }, [showError, solutionQuery.error]);
   const solution = result ?? solutionQuery.data;
   const solutionVisible = Boolean(result) || solutionOpen;
   const locked = Boolean(result) || solutionOpen;
@@ -569,11 +599,26 @@ export function QuestionCard({
       className="scroll-mt-24 rounded-2xl border border-border bg-card shadow-[0_3px_18px_-12px_#1b3d32] outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <div className="p-5 sm:p-8">
-        <div className="mb-5 flex items-center justify-between gap-4">
-          <span className="font-mono text-xl font-semibold tracking-tight text-primary">
-            {String(number).padStart(2, "0")}
-            <span className="text-primary/35">.</span>
-          </span>
+        <div className="mb-5 flex items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span className="font-mono text-xl font-semibold tracking-tight text-primary">
+              {String(number).padStart(2, "0")}
+              <span className="text-primary/35">.</span>
+            </span>
+            {question.points !== null && (
+              <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+                {question.points}점
+              </span>
+            )}
+            {passage && number !== passage.firstNumber && (
+              <a
+                href={`#passage-${passage.seq}`}
+                className="rounded-md px-1 py-1 text-xs font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                ※ {passage.firstNumber}~{passage.lastNumber}번 지문 보기
+              </a>
+            )}
+          </div>
           <div className="flex items-center gap-2">
             <QuestionReportDialog question={question} number={number} />
             {!result && (
@@ -600,7 +645,7 @@ export function QuestionCard({
               : undefined
           }
           solutionVisible={solutionVisible}
-          correctAnswer={solution?.correctAnswer}
+          correctAnswers={solution?.correctAnswers}
           disabled={Boolean(disabled)}
           locked={locked}
           onAnswerChange={(questionId, nextAnswer) =>

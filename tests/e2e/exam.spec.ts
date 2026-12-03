@@ -1,4 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { mockApi } from "./mock-api";
+
+test.beforeEach(async ({ page }, testInfo) => {
+  await mockApi(
+    page,
+    /25문항, 마킹|빈 답안 채점|채점 오류/.test(testInfo.title),
+  );
+});
 
 test("25문항, 마킹/복원/OMR 이동/채점/다시 풀기", async ({
   page,
@@ -11,14 +19,12 @@ test("25문항, 마킹/복원/OMR 이동/채점/다시 풀기", async ({
     page.getByRole("searchbox", { name: "과목 검색" }),
   ).toBeVisible();
   await page.locator("summary", { hasText: "컴퓨터과학개론" }).click();
-  await page.getByRole("link", { name: "2025년 기출문제" }).click();
-  await expect(page).toHaveURL("/exam/knou-cs");
+  await page.getByRole("link", { name: /2025 .* 기말시험/ }).click();
+  await expect(page).toHaveURL("/exam/101");
   const main = page.getByRole("main");
   await expect(main.getByText("기출문제", { exact: true })).toBeVisible();
-  await expect(main.getByText("컴퓨터과학개론", { exact: true })).toBeVisible();
-  await expect(
-    main.getByText("2025년 기출문제", { exact: true }),
-  ).toBeVisible();
+  await expect(main.getByText(/컴퓨터과학개론 \/ 2025/)).toBeVisible();
+  await expect(main.getByText(/2025 .* 기말시험/)).toBeVisible();
   await expect(
     main.getByRole("link", { name: "컴퓨터과학개론", exact: true }),
   ).toHaveCount(0);
@@ -26,35 +32,37 @@ test("25문항, 마킹/복원/OMR 이동/채점/다시 풀기", async ({
   await expect(questions).toHaveCount(25);
   await expect(page.getByRole("radio")).toHaveCount(100);
   await page.screenshot({ path: testInfo.outputPath("exam.png") });
-  const firstChoice = page.locator("#question-cs-1 label").first();
+  const firstChoice = page.locator("#question-1001 label").first();
   await firstChoice.click();
   await expect(
     page.getByRole("button", { name: "1번 푼 문제", exact: true }),
   ).toBeVisible();
   await firstChoice.click();
-  await expect(page.locator("#question-cs-1 input:checked")).toHaveCount(0);
+  await expect(page.locator("#question-1001 input:checked")).toHaveCount(0);
   await firstChoice.click();
   await page.reload();
-  await expect(page.locator('#question-cs-1 input[value="0"]')).toBeChecked();
+  await expect(page.locator('#question-1001 input[value="0"]')).toBeChecked();
   await page
-    .locator("#question-cs-1")
+    .locator("#question-1001")
     .getByRole("button", { name: "정답 보기" })
     .click();
-  await expect(page.locator("#question-cs-1").getByText("해설")).toBeVisible();
-  await expect(page.locator("#question-cs-1 input").first()).toBeDisabled();
+  await expect(
+    page.locator("#question-1001").getByText("해설", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.locator("#question-1001 input").first()).toBeDisabled();
   await page
-    .locator("#question-cs-1")
+    .locator("#question-1001")
     .getByRole("button", { name: "다시 풀기" })
     .click();
-  await expect(page.locator("#question-cs-1 input").first()).toBeEnabled();
+  await expect(page.locator("#question-1001 input").first()).toBeEnabled();
   await firstChoice.click();
   const target = page.getByRole("button", {
     name: "25번 안 푼 문제",
     exact: true,
   });
   await target.click();
-  await expect(page.locator("#question-cs-25")).toBeFocused();
-  const bounds = await page.locator("#question-cs-25").boundingBox();
+  await expect(page.locator("#question-1025")).toBeFocused();
+  const bounds = await page.locator("#question-1025").boundingBox();
   expect(bounds?.y).toBeGreaterThanOrEqual(72);
   expect(bounds?.y).toBeLessThan(300);
   await page.getByRole("button", { name: "채점하기" }).click();
@@ -105,16 +113,16 @@ test("카테고리 선택 후 기술 시험 생성, 모바일 가로 넘침 없�
   await page.getByRole("checkbox", { name: "Spring", exact: true }).click();
   await page.getByRole("checkbox", { name: "Python", exact: true }).click();
   await page.getByRole("button", { name: /랜덤 문제집 만들기/ }).click();
-  await expect(page).toHaveURL(/\/exam\/mix_java.python_[0-9a-f]{8}/);
+  await expect(page).toHaveURL(/\/exam\/mix-[0-9a-f-]+/);
   await expect(page.locator("article[data-question-id]")).toHaveCount(25);
   const ids = await page
     .locator("article[data-question-id]")
     .evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-question-id")),
     );
-  expect(
-    ids.every((id) => id?.startsWith("java-") || id?.startsWith("python-")),
-  ).toBe(true);
+  expect(ids.every((id) => Number(id) >= 2001 && Number(id) <= 2025)).toBe(
+    true,
+  );
   expect(new Set(ids).size).toBe(25);
   await page.reload();
   await expect(page.locator("article[data-question-id]")).toHaveCount(25);
@@ -136,16 +144,16 @@ test("키보드 선택, 저장소 차단 시 풀이, 카테고리 미선택 방�
   });
   await page.goto("/");
   await page.locator("summary", { hasText: "컴퓨터과학개론" }).click();
-  await page.getByRole("link", { name: "2025년 기출문제" }).click();
+  await page.getByRole("link", { name: /2025 .* 기말시험/ }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
     "브라우저 저장소를 사용할 수 없어",
   );
-  const first = page.locator('#question-cs-1 input[value="0"]');
+  const first = page.locator('#question-1001 input[value="0"]');
   await first.focus();
   await page.keyboard.press("Space");
   await expect(first).toBeChecked();
   await page.keyboard.press("ArrowDown");
-  await expect(page.locator('#question-cs-1 input[value="1"]')).toBeChecked();
+  await expect(page.locator('#question-1001 input[value="1"]')).toBeChecked();
   await page.goto("/mixer");
   await page.getByRole("checkbox", { name: "Java", exact: true }).click();
   await page.getByRole("checkbox", { name: "Spring", exact: true }).click();
@@ -183,14 +191,14 @@ test("과목 검색과 헤더 메뉴", async ({ page }) => {
   await page.getByRole("button", { name: "1페이지" }).click();
   const search = page.getByRole("searchbox", { name: "과목 검색" });
   await search.fill("없는 과목");
-  await expect(page.getByText("검색 결과 없음")).toBeVisible();
+  await expect(page.getByText("검색 결과가 없습니다.")).toBeVisible();
   await search.fill("컴퓨터");
   await expect(
     page.locator("summary", { hasText: "컴퓨터과학개론" }),
   ).toBeVisible();
   await page.locator("summary", { hasText: "컴퓨터과학개론" }).click();
   await expect(
-    page.getByRole("link", { name: "2025년 기출문제" }),
+    page.getByRole("link", { name: /2025 .* 기말시험/ }),
   ).toBeVisible();
 
   await expect(
@@ -223,52 +231,49 @@ test("기말고사에서 과목 목록의 선택한 위치로 돌아간다", asy
   await expect(page).toHaveURL("/#subject-knou-cs");
   const historyLength = await page.evaluate(() => window.history.length);
   expect(historyLength).toBeGreaterThan(1);
-  await page.getByRole("link", { name: "2025년 기출문제" }).click();
-  await expect(page).toHaveURL("/exam/knou-cs");
+  await page.getByRole("link", { name: /2025 .* 기말시험/ }).click();
+  await expect(page).toHaveURL("/exam/101");
   const examHistoryLength = await page.evaluate(() => window.history.length);
   expect(examHistoryLength).toBeGreaterThan(historyLength);
   await page.goBack();
   await expect(page).toHaveURL("/#subject-knou-cs");
   await expect(page.locator("#subject-knou-cs")).toHaveAttribute("open", "");
 
-  await page.goto("/exam/knou-cs");
+  await page.goto("/exam/101");
   await page.getByRole("link", { name: "뒤로가기" }).click();
   await expect(page).toHaveURL("/#subject-knou-cs");
   const subject = page.locator("#subject-knou-cs");
   await expect(subject).toHaveAttribute("open", "");
   await expect(
-    subject.getByRole("link", { name: "2025년 기출문제" }),
+    subject.getByRole("link", { name: /2025 .* 기말시험/ }),
   ).toBeVisible();
   const bounds = await subject.boundingBox();
   expect(bounds?.y).toBeGreaterThanOrEqual(64);
 });
 
-test("API는 빈 답안을 채점하고 잘못된 카테고리를 거부한다", async ({
-  request,
-}) => {
-  const exam = await request.get("/api/exams/knou-cs");
-  expect(exam.ok()).toBe(true);
-  const body = await exam.json();
-  expect(body.questions).toHaveLength(25);
-  expect(body.questions[0]).not.toHaveProperty("correctAnswer");
-  const grade = await request.post("/api/exams/knou-cs/grade", {
-    data: { answers: {} },
-  });
-  expect(grade.status()).toBe(200);
-  await expect(grade.json()).resolves.toMatchObject({
-    answeredCount: 0,
-    correctCount: 0,
-    maxScore: expect.any(Number),
-  });
-  const solution = await request.get(
-    `/api/questions/${body.questions[0].id}/solution`,
+test("정답 보기와 빈 답안 채점 요청", async ({ page }) => {
+  await page.goto("/exam/101");
+  await page
+    .locator("#question-1001")
+    .getByRole("button", { name: "정답 보기" })
+    .click();
+  await expect(
+    page.locator("#question-1001").getByText("정답", { exact: true }),
+  ).toBeVisible();
+  await page
+    .locator("#question-1001")
+    .getByRole("button", { name: "다시 풀기" })
+    .click();
+  const gradeRequest = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/api/exams/101/grade" &&
+      request.method() === "POST",
   );
-  expect(solution.ok()).toBe(true);
-  await expect(solution.json()).resolves.toMatchObject({ correctAnswer: 1 });
-  const mix = await request.post("/api/exams/mix", {
-    data: { categories: ["invalid"] },
-  });
-  expect(mix.status()).toBe(400);
+  await page.getByRole("button", { name: "채점하기" }).click();
+  expect((await gradeRequest).postDataJSON()).toEqual({ answers: {} });
+  await expect(
+    page.getByText("채점이 완료되었습니다.", { exact: true }),
+  ).toBeVisible();
 });
 
 test("학교 이메일 로그인과 서비스 정책", async ({ page }) => {
@@ -319,9 +324,6 @@ test("학교 이메일 로그인과 서비스 정책", async ({ page }) => {
   await sendCodeButton.click();
   const verificationCode = dialog.getByRole("textbox", { name: "인증 코드" });
   await expect(verificationCode).toBeVisible();
-  await expect(
-    dialog.getByText("로컬 인증 코드: 123456", { exact: true }),
-  ).toBeVisible();
   await verificationCode.fill("000000");
   await dialog.getByRole("button", { name: "인증하기", exact: true }).click();
   await expect(
@@ -447,9 +449,7 @@ test("학교 이메일 로그인과 서비스 정책", async ({ page }) => {
     "서비스 피드백",
   ]);
   const footerNavigationBox = await footerNavigation.boundingBox();
-  const copyrightBox = await footer
-    .getByText("© 2026 노하우 / KNOUHow")
-    .boundingBox();
+  const copyrightBox = await footer.getByText("© 2026 KNOUHow").boundingBox();
   expect(copyrightBox?.y).toBeGreaterThan(footerNavigationBox?.y ?? 0);
   await page.getByRole("button", { name: "서비스 피드백" }).click();
   const feedbackDialog = page.getByRole("dialog");
@@ -481,8 +481,8 @@ test("학교 이메일 로그인과 서비스 정책", async ({ page }) => {
 test("채점 오류를 전역 토스트로 알린다", async ({ page }) => {
   await page.goto("/");
   await page.locator("summary", { hasText: "컴퓨터과학개론" }).click();
-  await page.getByRole("link", { name: "2025년 기출문제" }).click();
-  await page.route("**/api/exams/knou-cs/grade", (route) =>
+  await page.getByRole("link", { name: /2025 .* 기말시험/ }).click();
+  await page.route("**/api/exams/101/grade", (route) =>
     route.fulfill({
       status: 500,
       contentType: "application/json",

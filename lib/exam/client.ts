@@ -2,6 +2,8 @@ import { apiRequest, isRecordValue } from "@/lib/api-client";
 import {
   isAnswerForChoiceCount,
   isCategory,
+  MIX_QUESTION_COUNT,
+  type AnswerIndex,
   type Answers,
   type CategoryId,
   type Choices,
@@ -11,8 +13,10 @@ import {
   type GradeApiResponse,
   type GradeResult,
   type PastExamRecord,
+  type PastExamKind,
   type Question,
   type QuestionImage,
+  type QuestionPassage,
   type QuestionReportType,
   type QuestionTable,
   type QuestionSolution,
@@ -40,6 +44,16 @@ const EXPLANATION_STATUSES = new Set<ExplanationStatus>([
   "COMPLETED",
   "FAILED",
 ]);
+const PAST_EXAM_KINDS = new Set<PastExamKind>([
+  "FINAL",
+  "SUBSTITUTE",
+  "SEASONAL",
+]);
+const PAST_EXAM_KIND_LABELS: Record<PastExamKind, string> = {
+  FINAL: "기말시험",
+  SUBSTITUTE: "출석수업대체시험",
+  SEASONAL: "계절시험",
+};
 
 function requireString(value: unknown, label: string): string {
   if (typeof value !== "string")
@@ -66,6 +80,33 @@ function parseExplanationStatus(value: unknown): ExplanationStatus {
   )
     throw new Error("해설 상태 형식이 올바르지 않습니다.");
   return value as ExplanationStatus;
+}
+
+function parsePastExamKind(value: unknown): PastExamKind {
+  if (value === undefined) return "FINAL";
+  if (typeof value === "string" && PAST_EXAM_KINDS.has(value as PastExamKind))
+    return value as PastExamKind;
+  throw new Error("시험 종류 형식이 올바르지 않습니다.");
+}
+
+function parsePastExamKindLabel(value: unknown, kind: PastExamKind) {
+  return value === undefined
+    ? PAST_EXAM_KIND_LABELS[kind]
+    : requireString(value, "시험 종류 이름");
+}
+
+function parseTermLabel(value: unknown) {
+  return requireString(value, "시험 학기 이름")
+    .trim()
+    .replace(/\s*기말$/, "");
+}
+
+function parseQuestionCount(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  const questionCount = requireNumber(value, "문제 수");
+  if (questionCount < 15 || questionCount > 50)
+    throw new Error("기출 시험 문항 수는 15~50문제여야 합니다.");
+  return questionCount;
 }
 
 function parseChoices(value: unknown, expectedCount?: number): Choices {
@@ -163,6 +204,18 @@ function parseQuestion(value: unknown): Question {
   const choices = parseChoices(value.choices, type === "TRUE_FALSE" ? 2 : 4);
   if (type === "TRUE_FALSE" && (choices[0] !== "O" || choices[1] !== "X"))
     throw new Error("O/X 문항 선지는 O, X 순서여야 합니다.");
+  const points =
+    value.points === undefined || value.points === null
+      ? null
+      : requireNumber(value.points, "문항 배점");
+  if (points !== null && points < 0)
+    throw new Error("문항 배점 형식이 올바르지 않습니다.");
+  const passageSeq =
+    value.passageSeq === undefined || value.passageSeq === null
+      ? null
+      : requireNumber(value.passageSeq, "공통 지문 번호");
+  if (passageSeq !== null && passageSeq <= 0)
+    throw new Error("공통 지문 번호 형식이 올바르지 않습니다.");
   return {
     id: requireNumber(value.id, "문제 ID"),
     number,
@@ -170,27 +223,61 @@ function parseQuestion(value: unknown): Question {
     type,
     text: requireString(value.text, "문제 본문"),
     choices,
+    points,
+    passageSeq,
     images: value.images === undefined ? [] : parseQuestionImages(value.images),
     tables: value.tables === undefined ? [] : parseQuestionTables(value.tables),
   };
 }
 
+function parseQuestionPassages(value: unknown): QuestionPassage[] {
+  if (!Array.isArray(value))
+    throw new Error("공통 지문 목록 형식이 올바르지 않습니다.");
+  const passages = value.map((passage) => {
+    if (!isRecordValue(passage))
+      throw new Error("공통 지문 형식이 올바르지 않습니다.");
+    const seq = requireNumber(passage.seq, "공통 지문 번호");
+    const firstNumber = requireNumber(
+      passage.firstNumber,
+      "지문 시작 문항 번호",
+    );
+    const lastNumber = requireNumber(passage.lastNumber, "지문 끝 문항 번호");
+    if (seq <= 0 || firstNumber <= 0 || lastNumber < firstNumber)
+      throw new Error("공통 지문 범위 형식이 올바르지 않습니다.");
+    return {
+      seq,
+      firstNumber,
+      lastNumber,
+      text: requireString(passage.text, "공통 지문 내용"),
+      images:
+        passage.images === undefined ? [] : parseQuestionImages(passage.images),
+      tables:
+        passage.tables === undefined ? [] : parseQuestionTables(passage.tables),
+    };
+  });
+  if (new Set(passages.map((passage) => passage.seq)).size !== passages.length)
+    throw new Error("공통 지문 번호가 중복되었습니다.");
+  return passages;
+}
+
 function parseExamQuestions(value: unknown): Question[] {
   if (!Array.isArray(value))
     throw new Error("문제 목록 형식이 올바르지 않습니다.");
-  const questions = value.map(parseQuestion);
-  if (questions.length !== 25) throw new Error("시험은 25문제여야 합니다.");
-  return questions;
+  return value.map(parseQuestion);
 }
 
 function parsePastExam(value: unknown): PastExamRecord {
   if (!isRecordValue(value))
     throw new Error("기출 목록 형식이 올바르지 않습니다.");
+  const kind = parsePastExamKind(value.kind);
   return {
     examId: requireNumber(value.examId, "시험 ID"),
     examYear: requireNumber(value.examYear, "시험 연도"),
     term: parseTerm(value.term),
-    termLabel: requireString(value.termLabel, "시험 학기 이름"),
+    termLabel: parseTermLabel(value.termLabel),
+    kind,
+    kindLabel: parsePastExamKindLabel(value.kindLabel, kind),
+    questionCount: parseQuestionCount(value.questionCount),
   };
 }
 
@@ -211,12 +298,33 @@ function parseSubject(value: unknown): SubjectCatalogItem {
 function parseExam(value: unknown): Exam {
   if (!isRecordValue(value))
     throw new Error("시험 응답 형식이 올바르지 않습니다.");
-  const questions = parseExamQuestions(value.questions);
   const subjectCode = requireString(value.subjectCode, "과목 코드");
+  const questions = parseExamQuestions(value.questions);
   const isUniversity =
     Boolean(subjectCode) &&
     questions.length > 0 &&
     questions.every((question) => question.category === null);
+  const questionCount =
+    value.questionCount === undefined
+      ? questions.length
+      : requireNumber(value.questionCount, "문제 수");
+  if (questionCount !== questions.length)
+    throw new Error("시험 문항 수와 문제 목록이 일치하지 않습니다.");
+  if (isUniversity && (questionCount < 15 || questionCount > 50))
+    throw new Error("기출 시험 문항 수는 15~50문제여야 합니다.");
+  const passages =
+    value.passages === undefined ? [] : parseQuestionPassages(value.passages);
+  const passageSequences = new Set(passages.map((passage) => passage.seq));
+  if (
+    questions.some(
+      (question) =>
+        question.passageSeq !== null &&
+        !passageSequences.has(question.passageSeq),
+    ) ||
+    passages.some((passage) => passage.lastNumber > questionCount)
+  )
+    throw new Error("문항과 공통 지문 연결이 올바르지 않습니다.");
+  const examKind = isUniversity ? parsePastExamKind(value.kind) : null;
   const id = requireNumber(value.id, "시험 ID");
   return {
     routeId: String(id),
@@ -225,7 +333,13 @@ function parseExam(value: unknown): Exam {
     title: requireString(value.subjectTitle, "과목명"),
     kind: isUniversity ? "university" : "tech",
     examYear: requireNumber(value.examYear, "시험 연도"),
-    termLabel: requireString(value.termLabel, "시험 학기 이름"),
+    termLabel: parseTermLabel(value.termLabel),
+    examKind,
+    examKindLabel: isUniversity
+      ? parsePastExamKindLabel(value.kindLabel, examKind ?? "FINAL")
+      : null,
+    questionCount,
+    passages,
     questions,
   };
 }
@@ -234,7 +348,7 @@ function parseMixExam(value: unknown, routeId: string): Exam {
   if (!isRecordValue(value))
     throw new Error("랜덤 문제 응답 형식이 올바르지 않습니다.");
   const questions = parseExamQuestions(value.questions);
-  if (questions.length !== 25)
+  if (questions.length !== MIX_QUESTION_COUNT)
     throw new Error("랜덤 시험은 25문제여야 합니다.");
   return {
     routeId,
@@ -244,6 +358,10 @@ function parseMixExam(value: unknown, routeId: string): Exam {
     kind: "tech",
     examYear: null,
     termLabel: null,
+    examKind: null,
+    examKindLabel: null,
+    questionCount: MIX_QUESTION_COUNT,
+    passages: [],
     questions,
   };
 }
@@ -292,6 +410,24 @@ function saveMixExam(exam: Exam) {
   }
 }
 
+function parseCorrectAnswers(
+  value: unknown,
+  choiceCount: number,
+): AnswerIndex[] {
+  if (!Array.isArray(value) || value.length === 0)
+    throw new Error("정답 선지 형식이 올바르지 않습니다.");
+  const answers: AnswerIndex[] = [];
+  for (const answer of value) {
+    if (
+      !isAnswerForChoiceCount(answer, choiceCount) ||
+      answers.includes(answer)
+    )
+      throw new Error("정답 선지 형식이 올바르지 않습니다.");
+    answers.push(answer);
+  }
+  return answers;
+}
+
 function parseGradeQuestion(
   value: unknown,
   choiceCount: number,
@@ -299,9 +435,8 @@ function parseGradeQuestion(
   if (!isRecordValue(value))
     throw new Error("문항 채점 응답 형식이 올바르지 않습니다.");
   if (
-    (value.selectedAnswer !== null &&
-      !isAnswerForChoiceCount(value.selectedAnswer, choiceCount)) ||
-    !isAnswerForChoiceCount(value.correctAnswer, choiceCount)
+    value.selectedAnswer !== null &&
+    !isAnswerForChoiceCount(value.selectedAnswer, choiceCount)
   )
     throw new Error("채점 선지 형식이 올바르지 않습니다.");
   if (typeof value.isCorrect !== "boolean")
@@ -314,7 +449,7 @@ function parseGradeQuestion(
       : parseChoices(value.choiceExplanations, choiceCount);
   return {
     selectedAnswer: value.selectedAnswer,
-    correctAnswer: value.correctAnswer,
+    correctAnswers: parseCorrectAnswers(value.correctAnswers, choiceCount),
     isCorrect: value.isCorrect,
     explanation: value.explanation,
     explanationStatus: parseExplanationStatus(value.explanationStatus),
@@ -331,10 +466,13 @@ function parseGrade(value: unknown, exam: Exam): GradeApiResponse {
       question.choices.length,
     ]),
   );
+  const total = requireNumber(value.total, "문제 수");
+  if (total !== exam.questionCount)
+    throw new Error("채점 결과 문항 수가 시험 문항 수와 일치하지 않습니다.");
   return {
     correctCount: requireNumber(value.correctCount, "정답 수"),
     answeredCount: requireNumber(value.answeredCount, "응답 수"),
-    total: requireNumber(value.total, "문제 수"),
+    total,
     score: requireNumber(value.score, "점수"),
     maxScore: requireNumber(value.maxScore, "만점"),
     questions: Object.fromEntries(
@@ -355,7 +493,7 @@ function toGradeResult(exam: Exam, apiResult: GradeApiResponse): GradeResult {
     const isAnswered = graded.selectedAnswer !== null;
     questions[questionId] = {
       selectedAnswer: graded.selectedAnswer ?? undefined,
-      correctAnswer: graded.correctAnswer,
+      correctAnswers: graded.correctAnswers,
       isAnswered,
       isCorrect: graded.isCorrect,
       explanation: graded.explanation,
@@ -510,8 +648,6 @@ export async function fetchQuestionSolution(
   });
   if (!isRecordValue(value))
     throw new Error("정답 및 해설 응답 형식이 올바르지 않습니다.");
-  if (!isAnswerForChoiceCount(value.correctAnswer, question.choices.length))
-    throw new Error("정답 선지 형식이 올바르지 않습니다.");
   if (value.explanation !== null && typeof value.explanation !== "string")
     throw new Error("해설 형식이 올바르지 않습니다.");
   const choiceExplanations =
@@ -519,7 +655,10 @@ export async function fetchQuestionSolution(
       ? null
       : parseChoices(value.choiceExplanations, question.choices.length);
   return {
-    correctAnswer: value.correctAnswer,
+    correctAnswers: parseCorrectAnswers(
+      value.correctAnswers,
+      question.choices.length,
+    ),
     explanation: value.explanation,
     explanationStatus: parseExplanationStatus(value.explanationStatus),
     choiceExplanations,

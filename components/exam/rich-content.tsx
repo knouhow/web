@@ -249,6 +249,107 @@ function renderContentToken(
   return null;
 }
 
+interface UnderlineFrame {
+  readonly startIndex: number;
+  readonly parts: ReactNode[];
+}
+
+function renderContentParts(
+  content: string,
+  imageBySeq: Map<number, QuestionImage>,
+  tableBySeq: Map<number, QuestionTable>,
+  images: QuestionImage[],
+) {
+  const parts: ReactNode[] = [];
+  const underlineStack: UnderlineFrame[] = [];
+  const keyOccurrences = new Map<string, number>();
+  const contentToken = new RegExp(CONTENT_TOKEN.source, "g");
+
+  function append(node: ReactNode) {
+    const parent = underlineStack[underlineStack.length - 1];
+    (parent?.parts ?? parts).push(node);
+  }
+
+  function closeUnderline(endIndex: number) {
+    const frame = underlineStack.pop();
+    if (!frame) {
+      append(renderText("</u>", keyOccurrences));
+      return;
+    }
+
+    const underline = (
+      <u
+        key={createStableKey(
+          "underline",
+          content.slice(frame.startIndex, endIndex),
+          keyOccurrences,
+        )}
+      >
+        {frame.parts}
+      </u>
+    );
+    append(underline);
+  }
+
+  let cursor = 0;
+  while (cursor < content.length) {
+    contentToken.lastIndex = cursor;
+    const tokenMatch = contentToken.exec(content);
+    const openIndex = content.indexOf("<u>", cursor);
+    const closeIndex = content.indexOf("</u>", cursor);
+    const tokenIndex = tokenMatch?.index ?? Number.POSITIVE_INFINITY;
+    const nextIndex = Math.min(
+      tokenIndex,
+      openIndex < 0 ? Number.POSITIVE_INFINITY : openIndex,
+      closeIndex < 0 ? Number.POSITIVE_INFINITY : closeIndex,
+    );
+
+    if (nextIndex === Number.POSITIVE_INFINITY) {
+      append(renderText(content.slice(cursor), keyOccurrences));
+      cursor = content.length;
+      continue;
+    }
+
+    if (nextIndex > cursor)
+      append(renderText(content.slice(cursor, nextIndex), keyOccurrences));
+
+    if (openIndex === nextIndex) {
+      underlineStack.push({ startIndex: openIndex, parts: [] });
+      cursor = openIndex + "<u>".length;
+      continue;
+    }
+
+    if (closeIndex === nextIndex) {
+      closeUnderline(closeIndex);
+      cursor = closeIndex + "</u>".length;
+      continue;
+    }
+
+    if (tokenMatch) {
+      append(
+        renderContentToken(
+          tokenMatch,
+          imageBySeq,
+          tableBySeq,
+          images,
+          keyOccurrences,
+        ),
+      );
+      cursor = contentToken.lastIndex;
+    }
+  }
+
+  while (underlineStack.length > 0) {
+    const frame = underlineStack.pop();
+    if (!frame) continue;
+    append(renderText("<u>", keyOccurrences));
+    const parent = underlineStack[underlineStack.length - 1];
+    (parent?.parts ?? parts).push(...frame.parts);
+  }
+
+  return parts;
+}
+
 export function RichContent({
   content,
   images,
@@ -257,25 +358,7 @@ export function RichContent({
 }: RichContentProps) {
   const imageBySeq = new Map(images.map((image) => [image.seq, image]));
   const tableBySeq = new Map(tables.map((table) => [table.seq, table]));
-  const parts: ReactNode[] = [];
-  const keyOccurrences = new Map<string, number>();
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  const contentToken = new RegExp(CONTENT_TOKEN.source, "g");
-
-  while ((match = contentToken.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      parts.push(
-        renderText(content.slice(lastIndex, match.index), keyOccurrences),
-      );
-    }
-    parts.push(
-      renderContentToken(match, imageBySeq, tableBySeq, images, keyOccurrences),
-    );
-    lastIndex = contentToken.lastIndex;
-  }
-  if (lastIndex < content.length)
-    parts.push(renderText(content.slice(lastIndex), keyOccurrences));
+  const parts = renderContentParts(content, imageBySeq, tableBySeq, images);
 
   return (
     <div className={cn("[overflow-wrap:anywhere]", className)}>{parts}</div>

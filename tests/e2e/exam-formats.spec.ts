@@ -82,7 +82,7 @@ test("O/X, 수식, 그림, 표 문항을 계약대로 표시하고 OMR에서 답
     solutionCalls += 1;
     return route.fulfill({
       json: {
-        correctAnswer: 1,
+        correctAnswers: [0, 1],
         explanation: "정답 근거는 \\[x^2 = 4\\] 입니다.",
         explanationStatus: solutionCalls === 1 ? "GENERATING" : "COMPLETED",
         choiceExplanations: ["참입니다.", "거짓입니다."],
@@ -136,6 +136,15 @@ test("O/X, 수식, 그림, 표 문항을 계약대로 표시하고 OMR에서 답
     .getByRole("button", { name: "정답 보기" })
     .click();
   await expect(
+    page.locator("#question-99001").getByText("복수 정답입니다."),
+  ).toBeVisible();
+  await expect(
+    page.locator("#question-99001").getByText("정답", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator("#question-99001").getByText("내 답 / 정답"),
+  ).toBeVisible();
+  await expect(
     page.getByText("해설을 준비하고 있습니다.", { exact: true }),
   ).toBeVisible();
   await expect.poll(() => solutionCalls, { timeout: 8000 }).toBeGreaterThan(1);
@@ -145,4 +154,83 @@ test("O/X, 수식, 그림, 표 문항을 계약대로 표시하고 OMR에서 답
     viewport: window.innerWidth,
   }));
   expect(pageWidths.scroll).toBeLessThanOrEqual(pageWidths.viewport);
+});
+
+test("복수 정답 채점 결과를 문항과 OMR에 모두 표시한다", async ({ page }) => {
+  const questions = Array.from({ length: 15 }, (_, index) => ({
+    id: 99110 + index,
+    number: index + 1,
+    category: null,
+    text: `${index + 1}번 문항`,
+    choices: ["가", "나", "다", "라"],
+  }));
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        user: { email: "test@knou.ac.kr", nickname: "학생", name: "학생" },
+      },
+    }),
+  );
+  await page.route("**/api/exams/99100", (route) =>
+    route.fulfill({
+      json: {
+        id: 99100,
+        subjectCode: "multi-answer",
+        subjectTitle: "복수 정답",
+        examYear: 2019,
+        term: "FIRST_SEMESTER",
+        termLabel: "1학기",
+        questions,
+      },
+    }),
+  );
+  await page.route("**/api/exams/99100/grade", (route) =>
+    route.fulfill({
+      json: {
+        correctCount: 1,
+        answeredCount: 1,
+        total: 15,
+        score: 7,
+        maxScore: 100,
+        questions: Object.fromEntries(
+          questions.map((question, index) => [
+            question.id,
+            {
+              selectedAnswer: index === 0 ? 3 : null,
+              correctAnswers: index === 0 ? [0, 3] : [0],
+              isCorrect: index === 0,
+              explanation: "해설",
+              explanationStatus: "COMPLETED",
+              choiceExplanations: null,
+            },
+          ]),
+        ),
+      },
+    }),
+  );
+  await page.goto("/exam/99100");
+  await page.locator("#question-99110 label").nth(3).click();
+  await page.getByRole("button", { name: "채점하기" }).click();
+  await expect(
+    page.getByRole("heading", { name: "1문제 중 1문제 정답" }),
+  ).toBeVisible();
+  const first = page.locator("#question-99110");
+  await expect(first.getByText("복수 정답입니다.")).toBeVisible();
+  await expect(first.getByText("정답", { exact: true })).toBeVisible();
+  await expect(first.getByText("내 답 / 정답")).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "1번 문제 선지 1 선택, 정답",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: "1번 문제 선지 4 선택, 정답",
+      exact: true,
+    }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.locator("#question-99111").getByText("복수 정답입니다."),
+  ).toHaveCount(0);
 });
